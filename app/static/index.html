@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>College AI Assistant</title>
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/static/apple-touch-icon.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="32x32"
+      href="/static/favicon-32x32.png"
+    />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="16x16"
+      href="/static/favicon-16x16.png"
+    />
+    <link rel="icon" href="/static/favicon.ico" />
+    <link rel="manifest" href="/static/site.webmanifest" />
+    <link rel="stylesheet" href="/static/base.css?v=20260905b" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/remixicon@4.5.0/fonts/remixicon.css"
+    />
+  </head>
+  <body>
+    <!-- ============================ AUTH VIEW ============================ -->
+    <div id="authView" class="view">
+      <div class="auth-container">
+        <div class="auth-card">
+          <h1 class="auth-title">College AI Assistant</h1>
+          <div class="auth-tabs">
+            <button type="button" class="auth-tab active" data-auth-tab="login">
+              Login
+            </button>
+            <button type="button" class="auth-tab" data-auth-tab="register">
+              Register
+            </button>
+          </div>
+
+          <form id="loginForm" class="auth-form active" data-auth-panel="login">
+            <div
+              id="loginError"
+              class="alert alert-error"
+              style="display: none"
+            ></div>
+            <div class="form-group">
+              <label class="form-label" for="loginEmail">Email</label>
+              <input
+                type="email"
+                id="loginEmail"
+                class="form-input"
+                required
+                autocomplete="username"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="loginPassword">Password</label>
+              <input
+                type="password"
+                id="loginPassword"
+                class="form-input"
+                required
+                autocomplete="current-password"
+              />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%">
+              <span class="btn-text">Login</span
+              ><span class="spinner" style="display: none"></span>
+            </button>
+          </form>
+
+          <form id="registerForm" class="auth-form" data-auth-panel="register">
+            <div
+              id="registerError"
+              class="alert alert-error"
+              style="display: none"
+            ></div>
+            <div class="form-group">
+              <label class="form-label" for="registerFullName">Full Name</label>
+              <input
+                type="text"
+                id="registerFullName"
+                class="form-input"
+                required
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="registerEmail">Email</label>
+              <input
+                type="email"
+                id="registerEmail"
+                class="form-input"
+                required
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="registerRollNumber"
+                >Roll Number</label
+              >
+              <input
+                type="text"
+                id="registerRollNumber"
+                class="form-input"
+                required
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="registerPassword">Password</label>
+              <input
+                type="password"
+                id="registerPassword"
+                class="form-input"
+                required
+                minlength="8"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="registerConfirmPassword"
+                >Confirm Password</label
+              >
+              <input
+                type="password"
+                id="registerConfirmPassword"
+                class="form-input"
+                required
+              />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%">
+              <span class="btn-text">Register</span
+              ><span class="spinner" style="display: none"></span>
+            </button>
+          </form>
+          <div class="login-footer">
+            login with your college email & password. If you are a new student,
+            register first to create your account.
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ====================== MANAGEMENT VIEW (admin/staff) ====================== -->
+    <div id="managementView" class="view">
+      <div class="container">
+        <nav class="navbar">
+          <div class="nav-left">
+            <button
+              type="button"
+              class="menu-toggle"
+              aria-label="Open navigation"
+              aria-expanded="false"
+              aria-controls="mgmtSidebar"
+              data-menu-toggle="managementView"
+            >
+              <i class="ri-menu-line"></i>
+            </button>
+            <div class="nav-brand">College AI Assistant</div>
+          </div>
+          <div class="nav-user">
+            <span id="mgmtUserName">Loading...</span>
+            <span id="mgmtRoleBadge" class="badge badge-admin">Admin</span>
+            <button onclick="logout()" class="btn btn-secondary btn-sm">
+              <i class="ri-logout-box-r-line"></i> Logout
+            </button>
+          </div>
+        </nav>
+        <div class="sidebar-backdrop" data-menu-close="managementView"></div>
+
+        <div class="portal">
+          <aside class="sidebar" id="mgmtSidebar">
+            <div class="sidebar-brand">
+              <span>Management</span>
+              <button
+                type="button"
+                class="sidebar-close"
+                aria-label="Close navigation"
+                data-menu-close="managementView"
+              >
+                <i class="ri-close-line"></i>
+              </button>
+            </div>
+            <ul class="sidebar-menu" id="mgmtMenu">
+              <li>
+                <button data-sec="dashboard" class="active">Dashboard</button>
+              </li>
+                <li data-admin-only><button data-sec="staff">Staff</button></li>
+              <li><button data-sec="departments">Departments</button></li>
+              <li><button data-sec="courses">Courses</button></li>
+              <li><button data-sec="students">Students</button></li>
+              <li><button data-sec="enrollments">Enrollments</button></li>
+              <li><button data-sec="requests">Service Requests</button></li>
+              <li><button data-sec="documents">Documents</button></li>
+              <li><button data-sec="chat">AI Assistant</button></li>
+            </ul>
+            <div class="sidebar-footer">
+              <a href="/docs" target="_blank"
+                ><i class="ri-code-box-line"></i> API Docs</a
+              >
+            </div>
+          </aside>
+
+          <main>
+            <!-- Dashboard -->
+            <section id="sec-dashboard" class="main-content active">
+              <div class="page-head">
+                <h2><i class="ri-dashboard-line"></i> Dashboard Overview</h2>
+              </div>
+              <div class="stats-grid">
+                <div class="stat-card" data-admin-only>
+                  <i class="ri-group-line"></i>
+                  <div class="stat-number" id="mgmtStatUsers">0</div>
+                  <div class="stat-label">Users</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-building-line"></i>
+                  <div class="stat-number" id="mgmtStatDepartments">0</div>
+                  <div class="stat-label">Departments</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-book-open-line"></i>
+                  <div class="stat-number" id="mgmtStatCourses">0</div>
+                  <div class="stat-label">Courses</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-user-star-line"></i>
+                  <div class="stat-number" id="mgmtStatStudents">0</div>
+                  <div class="stat-label">Students</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-file-list-3-line"></i>
+                  <div class="stat-number" id="mgmtStatEnrollments">0</div>
+                  <div class="stat-label">Enrollments</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-customer-service-2-line"></i>
+                  <div class="stat-number" id="mgmtStatRequests">0</div>
+                  <div class="stat-label">Service Requests</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-file-text-line"></i>
+                  <div class="stat-number" id="mgmtStatDocuments">0</div>
+                  <div class="stat-label">Documents</div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-title">
+                  <i class="ri-time-line"></i> Recently requested services
+                </div>
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Student</th>
+                        <th>Type</th>
+                        <th>Status</th>
+                        <th>Open</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtDashboardRequests">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Staff Management (admin only) -->
+            <section id="sec-staff" class="main-content" data-admin-only>
+              <div class="page-head">
+                <h2><i class="ri-group-line"></i> Staff Management</h2>
+                <button class="btn btn-primary" onclick="openCreateUserModal()">
+                  <i class="ri-user-add-line"></i> Create Staff Account
+                </button>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtUsersTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Departments -->
+            <section id="sec-departments" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-building-line"></i> Departments</h2>
+                <button class="btn btn-primary" onclick="deptForm({})">
+                  <i class="ri-add-line"></i> Add Department
+                </button>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Name</th>
+                        <th>Code</th>
+                        <th>Courses</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtDepartmentsTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Courses -->
+            <section id="sec-courses" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-book-open-line"></i> Courses</h2>
+                <button id="addCourseBtn" type="button" class="btn btn-primary">
+                  <i class="ri-add-line"></i> Add Course
+                </button>
+              </div>
+              <div class="search-box">
+                <input
+                  id="courseSearch"
+                  class="form-input"
+                  placeholder="Search by title or code..."
+                />
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Title</th>
+                        <th>Duration</th>
+                        <th>Department</th>
+                        <th>Eligibility / Details</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtCoursesTable">
+                      <tr>
+                        <td colspan="6" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Students -->
+            <section id="sec-students" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-user-star-line"></i> Students</h2>
+                <button class="btn btn-primary" onclick="studentForm({})">
+                  <i class="ri-add-line"></i> Add Student
+                </button>
+              </div>
+              <div class="search-box">
+                <input
+                  id="studentSearch"
+                  class="form-input"
+                  placeholder="Search by name, roll number or email..."
+                />
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Roll</th>
+                        <th>Name</th>
+                        <th>Email</th>
+                        <th>Semester</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtStudentsTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Enrollments -->
+            <section id="sec-enrollments" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-file-list-3-line"></i> Enrollments</h2>
+                <button class="btn btn-primary" onclick="enrollmentForm({})">
+                  <i class="ri-add-line"></i> Add Enrollment
+                </button>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Student</th>
+                        <th>Course</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtEnrollmentsTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Service Requests -->
+            <section id="sec-requests" class="main-content">
+              <div class="page-head">
+                <h2>
+                  <i class="ri-customer-service-2-line"></i> Service Requests
+                </h2>
+              </div>
+              <div class="filter-row">
+                <select id="requestFilter" class="form-select">
+                  <option value="">All statuses</option>
+                  <option value="pending">Pending</option>
+                  <option value="in_progress">In Progress</option>
+                  <option value="completed">Completed</option>
+                  <option value="rejected">Rejected</option>
+                </select>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Student</th>
+                        <th>Type</th>
+                        <th>Details</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtRequestsTable">
+                      <tr>
+                        <td colspan="6" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Documents -->
+            <section id="sec-documents" class="main-content">
+              <div class="page-head">
+                <h2>
+                  <i class="ri-file-text-line"></i> Knowledge Base Documents
+                </h2>
+              </div>
+              <div class="card">
+                <div class="card-title">
+                  <i class="ri-upload-2-line"></i> Upload approved document
+                </div>
+                <p class="hint">
+                  Accepted formats: PDF, DOCX, TXT, Markdown. Uploaded documents
+                  are processed, chunked, embedded, and become the only source
+                  used by the AI assistant.
+                </p>
+                <div class="upload-row">
+                  <input
+                    type="file"
+                    id="docFile"
+                    class="form-input"
+                    accept=".pdf,.docx,.txt,.md,.markdown,application/pdf,text/plain,text/markdown"
+                  />
+                  <button class="btn btn-primary" onclick="uploadDocument()">
+                    <i class="ri-upload-cloud-2-line"></i> Upload &amp; Index
+                  </button>
+                </div>
+                <div
+                  id="uploadProgress"
+                  class="progress-bar"
+                  style="display: none"
+                >
+                  <div class="progress-fill" id="uploadProgressFill"></div>
+                </div>
+                <div id="uploadMsg"></div>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Title</th>
+                        <th>Type</th>
+                        <th>Size</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="mgmtDocumentsTable">
+                      <tr>
+                        <td colspan="6" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <!-- Chat -->
+            <section id="sec-chat" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-chat-3-line"></i> AI Assistant</h2>
+              </div>
+              <div id="mgmtChatLayout" class="chat-layout"></div>
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modals (management) -->
+    <div id="deptModal" class="modal-overlay" style="display: none">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="deptModalTitle">
+            <i class="ri-building-line"></i> Add Department
+          </h3>
+          <button class="modal-close" onclick="closeModal('deptModal')">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="deptForm">
+          <input type="hidden" id="deptId" />
+          <div class="form-group">
+            <label class="form-label">Name</label
+            ><input type="text" id="deptName" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Code</label
+            ><input type="text" id="deptCode" class="form-input" required />
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-save-line"></i> Save
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="courseModal" class="modal-overlay" style="display: none">
+      <div class="modal">
+        <div class="modal-header">
+          <h3 id="courseModalTitle">
+            <i class="ri-book-open-line"></i> Add Course
+          </h3>
+          <button class="modal-close" onclick="closeModal('courseModal')">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="courseForm">
+          <input type="hidden" id="courseId" />
+          <div class="details-block">
+            <div class="form-group">
+              <label class="form-label">Code</label
+              ><input type="text" id="courseCode" class="form-input" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Duration</label
+              ><input
+                type="text"
+                id="courseDuration"
+                class="form-input"
+                required
+                placeholder="e.g. 4 years"
+              />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Title</label
+            ><input type="text" id="courseTitle" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Department</label
+            ><select id="courseDepartment" class="form-select" required>
+              <option value="">Select department</option>
+            </select>
+          </div>
+          <div class="details-block">
+            <div class="form-group">
+              <label class="form-label">Eligibility</label
+              ><input
+                type="text"
+                id="courseEligibility"
+                class="form-input"
+                placeholder="e.g. 10+2 with Maths"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Seats / Intake</label>
+              <input
+                type="number"
+                id="courseSeats"
+                class="form-input"
+                min="1"
+                placeholder="e.g. 60"
+              />
+            </div>
+            <div class="form-group">
+              <label class="form-label">Mode</label
+              ><select id="courseMode" class="form-select">
+                <option value="">Select mode</option>
+                <option value="Offline">Offline</option>
+                <option value="Online">Online</option>
+                <option value="Hybrid">Hybrid</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Fees</label>
+              <input
+                type="number"
+                id="courseFees"
+                class="form-input"
+                min="0"
+                step="0.01"
+                placeholder="e.g. 25000"
+              />
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Objective</label
+            ><textarea
+              id="courseObjective"
+              class="form-input"
+              rows="2"
+              placeholder="Purpose of the course..."
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Syllabus / Highlights</label
+            ><textarea
+              id="courseSyllabus"
+              class="form-input"
+              rows="3"
+              placeholder="Key topics, subjects, highlights..."
+            ></textarea>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Career Paths</label
+            ><input
+              type="text"
+              id="courseCareerPaths"
+              class="form-input"
+              placeholder="e.g. Software Engineer, Data Scientist"
+            />
+            <p class="hint">Comma separated list.</p>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-save-line"></i> Save
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="studentModal" class="modal-overlay" style="display: none">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="studentModalTitle">
+            <i class="ri-user-star-line"></i> Add Student
+          </h3>
+          <button class="modal-close" onclick="closeModal('studentModal')">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="studentForm">
+          <input type="hidden" id="studentId" />
+          <div class="form-group">
+            <label class="form-label">Roll Number</label
+            ><input type="text" id="studentRoll" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Name</label
+            ><input type="text" id="studentName" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email</label
+            ><input
+              type="email"
+              id="studentEmail"
+              class="form-input"
+              required
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Semester</label
+            ><input
+              type="number"
+              id="studentSemester"
+              class="form-input"
+              min="1"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Profile / Notes</label
+            ><textarea
+              id="studentProfile"
+              class="form-input"
+              rows="3"
+            ></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-save-line"></i> Save
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="enrollmentModal" class="modal-overlay" style="display: none">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="enrollmentModalTitle">
+            <i class="ri-file-list-3-line"></i> Add Enrollment
+          </h3>
+          <button class="modal-close" onclick="closeModal('enrollmentModal')">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="enrollmentForm">
+          <div class="form-group">
+            <label class="form-label">Student</label
+            ><select
+              id="enrollmentStudent"
+              class="form-select"
+              required
+            ></select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Course</label
+            ><select
+              id="enrollmentCourse"
+              class="form-select"
+              required
+            ></select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-user-add-line"></i> Enroll
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="userModal" class="modal-overlay" style="display: none">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3 id="userModalTitle">
+            <i class="ri-user-add-line"></i> Create Staff Account
+          </h3>
+          <button class="modal-close" onclick="closeModal('userModal')">
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="userForm">
+          <input type="hidden" id="userId" />
+          <div class="form-group">
+            <label class="form-label">Full Name</label
+            ><input type="text" id="userName" class="form-input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Email</label
+            ><input type="email" id="userEmail" class="form-input" required />
+          </div>
+          <div class="form-group" id="userPasswordGroup">
+            <label class="form-label">Password</label
+            ><input
+              type="password"
+              id="userPassword"
+              class="form-input"
+              minlength="8"
+            />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Role</label>
+            <select id="userRole" class="form-select" required>
+              <option value="staff">Staff</option>
+              <option value="student">Student</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-save-line"></i> Save
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <!-- ============================ STUDENT VIEW ============================ -->
+    <div id="studentView" class="view">
+      <div class="container">
+        <nav class="navbar">
+          <div class="nav-left">
+            <button
+              type="button"
+              class="menu-toggle"
+              aria-label="Open navigation"
+              aria-expanded="false"
+              aria-controls="studentSidebar"
+              data-menu-toggle="studentView"
+            >
+              <i class="ri-menu-line"></i>
+            </button>
+            <div class="nav-brand">College AI Assistant</div>
+          </div>
+          <div class="nav-user">
+            <span id="studentUserName">Loading...</span>
+            <span class="badge badge-student">Student</span>
+            <button onclick="logout()" class="btn btn-secondary btn-sm">
+              <i class="ri-logout-box-r-line"></i> Logout
+            </button>
+          </div>
+        </nav>
+        <div class="sidebar-backdrop" data-menu-close="studentView"></div>
+
+        <div class="portal">
+          <aside class="sidebar" id="studentSidebar">
+            <div class="sidebar-brand">
+              <span>My Portal</span>
+              <button
+                type="button"
+                class="sidebar-close"
+                aria-label="Close navigation"
+                data-menu-close="studentView"
+              >
+                <i class="ri-close-line"></i>
+              </button>
+            </div>
+            <ul class="sidebar-menu" id="studentMenu">
+              <li>
+                <button data-sec="dashboard" class="active">Dashboard</button>
+              </li>
+              <li><button data-sec="courses">My Courses</button></li>
+              <li><button data-sec="requests">Service Requests</button></li>
+              <li><button data-sec="chat">AI Assistant</button></li>
+            </ul>
+            <div class="sidebar-footer">
+              <a href="/docs" target="_blank"
+                ><i class="ri-code-box-line"></i> API Docs</a
+              >
+            </div>
+          </aside>
+
+          <main>
+            <section id="stu-dashboard" class="main-content active">
+              <div class="page-head">
+                <h2>
+                  <i class="ri-dashboard-line"></i> Welcome,
+                  <span id="stuName"></span>
+                </h2>
+              </div>
+              <div class="card" id="stuProfileCard"></div>
+              <div class="stats-grid">
+                <div class="stat-card">
+                  <i class="ri-book-open-line"></i>
+                  <div class="stat-number" id="stuStatCourses">0</div>
+                  <div class="stat-label">Enrolled Courses</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-time-line"></i>
+                  <div class="stat-number" id="stuStatPending">0</div>
+                  <div class="stat-label">Open Requests</div>
+                </div>
+                <div class="stat-card">
+                  <i class="ri-customer-service-2-line"></i>
+                  <div class="stat-number" id="stuStatTotal">0</div>
+                  <div class="stat-label">Total Requests</div>
+                </div>
+              </div>
+            </section>
+
+            <section id="stu-courses" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-book-open-line"></i> My Enrolled Courses</h2>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>Code</th>
+                        <th>Title</th>
+                        <th>Duration</th>
+                        <th>Department</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stuCoursesTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <section id="stu-requests" class="main-content">
+              <div class="page-head">
+                <h2>
+                  <i class="ri-customer-service-2-line"></i> My Service Requests
+                </h2>
+                <button
+                  class="btn btn-primary"
+                  onclick="openStudentRequestModal()"
+                >
+                  <i class="ri-add-line"></i> New Request
+                </button>
+              </div>
+              <div class="card">
+                <div class="table-container">
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th>ID</th>
+                        <th>Type</th>
+                        <th>Details</th>
+                        <th>Status</th>
+                        <th>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="stuRequestsTable">
+                      <tr>
+                        <td colspan="5" class="empty-row">Loading...</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+
+            <section id="stu-chat" class="main-content">
+              <div class="page-head">
+                <h2><i class="ri-chat-3-line"></i> AI Assistant</h2>
+              </div>
+              <div id="stuChatLayout" class="chat-layout"></div>
+            </section>
+          </main>
+        </div>
+      </div>
+    </div>
+
+    <!-- Student request modal -->
+    <div id="studentRequestModal" class="modal-overlay" style="display: none">
+      <div class="modal modal-sm">
+        <div class="modal-header">
+          <h3>
+            <i class="ri-customer-service-2-line"></i> New Service Request
+          </h3>
+          <button
+            class="modal-close"
+            onclick="closeModal('studentRequestModal')"
+          >
+            <i class="ri-close-line"></i>
+          </button>
+        </div>
+        <form id="studentRequestForm">
+          <div class="form-group">
+            <label class="form-label">Request Type</label>
+            <select id="stuReqType" class="form-select" required>
+              <option value="">Select type</option>
+              <option value="ID card">ID Card</option>
+              <option value="Bonafide certificate">Bonafide Certificate</option>
+              <option value="Exam form">Exam Form Support</option>
+              <option value="Transcript">Transcript</option>
+              <option value="Other">Other</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Details</label
+            ><textarea
+              id="stuReqDetails"
+              class="form-input"
+              rows="4"
+            ></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width: 100%">
+            <i class="ri-send-plane-line"></i> Submit Request
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="toastWrap" class="toast-wrap"></div>
+    <script src="/static/app.js?v=20260909a"></script>
+  </body>
+</html>
