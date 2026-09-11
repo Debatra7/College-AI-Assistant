@@ -27,8 +27,18 @@ let CURRENT = {
 
 /* ---------------- Small utilities ---------------- */
 function esc(v) {
+// Escape HTML characters
+function setChatInput(containerId, text) {
+  var input = document.getElementById(containerId + '-input');
+  if (input) input.value = text;
+}
+
     if (v === null || v === undefined) return '';
     return String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function setChatInput(containerId, text) {
+    var input = document.getElementById(containerId + '-input');
+    if (input) input.value = text;
 }
 
 function toast(msg, type = 'info') {
@@ -790,12 +800,18 @@ function renderChat(containerId, user) {
             </div>
             <div class="chat-messages" id="${containerId}-messages">
                 <div class="chat-message assistant"><i class="ri-robot-line"></i> Hello! I answer questions based only on the approved college knowledge base. Ask me anything about admission, courses, documents, and more.</div>
-            </div>
-            <div class="chat-status" id="${containerId}-status"></div>
-            <div class="chat-input">
+              </div>
+              <div class="suggestion-chips" style="margin:8px 0; display:flex; gap:4px; flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm suggestion-btn" onclick="setChatInput('${containerId}', 'When will the first merit list be out?')">When will the first merit list be out?</button>
+                <button class="btn btn-secondary btn-sm suggestion-btn" onclick="setChatInput('${containerId}', 'Can I apply without the original Class XII marksheet?')">Can I apply without the original Class XII marksheet?</button>
+                <button class="btn btn-secondary btn-sm suggestion-btn" onclick="setChatInput('${containerId}', 'What is the passing criteria?')">What is the passing criteria?</button>
+                <button class="btn btn-secondary btn-sm suggestion-btn" onclick="setChatInput('${containerId}', 'How do I check my internal assessment marks?')">How do I check my internal assessment marks?</button>
+              </div>
+              <div class="chat-status" id="${containerId}-status"></div>
+              <div class="chat-input">
                 <input type="text" id="${containerId}-input" class="form-input" placeholder="Type your message...">
                 <button class="btn btn-primary" onclick="sendChat('${containerId}')"><i class="ri-send-plane-line"></i> Send</button>
-            </div>
+              </div>
         </div>`;
     window['_chat_' + containerId] = { sessionId: null, ws: null, awaiting: false };
     const input = document.getElementById(containerId + '-input');
