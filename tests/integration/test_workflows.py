@@ -1,11 +1,6 @@
-import json
-
 import pytest
-
-from app.core.security import create_access_token, hash_password
 from app.db.models import User
-
-
+from app.core.security import hash_password, create_access_token
 def _user_token(db, email, role):
     user = User(email=email, full_name=email, hashed_password=hash_password("password123"), role=role)
     db.add(user)
@@ -213,40 +208,302 @@ class TestStudentCRUD:
 
 # ---------------------------------------------------------------------------
 # Enrollment CRUD + status transitions
-# ---------------------------------------------------------------------------
-class TestEnrollment:
+# class TestEnrollment:
     def _setup(self, client, db_session):
         headers = _user_token(db_session, "enroll@college.edu", "staff")[1]
-        dept = client.post("/api/v1/departments", json={"name": "Biology", "code": "BIO"}, headers=headers).json()
-        course = client.post("/api/v1/courses", json={
-            "code": "BIO101", "title": "Botany", "duration": "3 years", "department_id": dept["id"]}, headers=headers).json()
-        student = client.post("/api/v1/students", json={
-            "roll_number": "R-5001", "name": "Frank", "email": "frank@college.edu"}, headers=headers).json()
+
+        dept = client.post(
+            "/api/v1/departments",
+            json={"name": "Biology", "code": "BIO"},
+            headers=headers
+        ).json()
+
+        course = client.post(
+            "/api/v1/courses",
+            json={
+                "code": "BIO101",
+                "title": "Botany",
+                "duration": "3 years",
+                "department_id": dept["id"]
+            },
+            headers=headers
+        ).json()
+
+        student = client.post(
+            "/api/v1/students",
+            json={
+                "roll_number": "R-5001",
+                "name": "Frank",
+                "email": "frank@college.edu"
+            },
+            headers=headers
+        ).json()
+
         return headers, student["id"], course["id"]
 
     def test_enroll_and_status_transitions(self, client, db_session):
         headers, student_id, course_id = self._setup(client, db_session)
-        created = client.post("/api/v1/enrollments", json={"student_id": student_id, "course_id": course_id}, headers=headers)
+
+        created = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        )
+
         assert created.status_code == 201
         assert created.json()["status"] == "pending"
+
         enrollment_id = created.json()["id"]
 
-        assert client.post("/api/v1/enrollments", json={"student_id": student_id, "course_id": course_id}, headers=headers).status_code == 409
+        assert client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        ).status_code == 409
 
-        promoted = client.patch(f"/api/v1/enrollments/{enrollment_id}", json={"status": "active"}, headers=headers)
+        promoted = client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        )
+
         assert promoted.status_code == 200
         assert promoted.json()["status"] == "active"
 
-        assert client.patch(f"/api/v1/enrollments/{enrollment_id}", json={"status": "completed"}, headers=headers).status_code == 200
-        assert client.patch(f"/api/v1/enrollments/{enrollment_id}", json={"status": "active"}, headers=headers).status_code == 400
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "completed"},
+            headers=headers
+        ).status_code == 200
 
-        assert client.delete(f"/api/v1/enrollments/{enrollment_id}", headers=headers).status_code == 204
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        ).status_code == 400
+
+        assert client.delete(
+            f"/api/v1/enrollments/{enrollment_id}",
+            headers=headers
+        ).status_code == 204
+
+    def test_enrollment_rejects_missing_student_or_course(self, client, db_session):
+        headers, student_id, course_id = self._setup(client, db_session)
+
+        missing_student = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": 999999, "course_id": course_id},
+            headers=headers
+        )
+
+        assert missing_student.status_code == 404
+
+        missing_course = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": 999999},
+            headers=headers
+        )
+
+        assert missing_course.status_code == 404
 
 
 # ---------------------------------------------------------------------------
-# Service requests
-# ---------------------------------------------------------------------------
-class TestServiceRequest:
+class TestEnrollment:
+    def _setup(self, client, db_session):
+        headers = _user_token(db_session, "enroll@college.edu", "staff")[1]
+
+        dept = client.post(
+            "/api/v1/departments",
+            json={"name": "Biology", "code": "BIO"},
+            headers=headers
+        ).json()
+
+        course = client.post(
+            "/api/v1/courses",
+            json={
+                "code": "BIO101",
+                "title": "Botany",
+                "duration": "3 years",
+                "department_id": dept["id"]
+            },
+            headers=headers
+        ).json()
+
+        student = client.post(
+            "/api/v1/students",
+            json={
+                "roll_number": "R-5001",
+                "name": "Frank",
+                "email": "frank@college.edu"
+            },
+            headers=headers
+        ).json()
+
+        return headers, student["id"], course["id"]
+
+    def test_enroll_and_status_transitions(self, client, db_session):
+        headers, student_id, course_id = self._setup(client, db_session)
+
+        created = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        )
+
+        assert created.status_code == 201
+        assert created.json()["status"] == "pending"
+
+        enrollment_id = created.json()["id"]
+
+        assert client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        ).status_code == 409
+
+        promoted = client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        )
+
+        assert promoted.status_code == 200
+        assert promoted.json()["status"] == "active"
+
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "completed"},
+            headers=headers
+        ).status_code == 200
+
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        ).status_code == 400
+
+        assert client.delete(
+            f"/api/v1/enrollments/{enrollment_id}",
+            headers=headers
+        ).status_code == 204
+
+    def test_enrollment_rejects_missing_student_or_course(self, client, db_session):
+        headers, student_id, course_id = self._setup(client, db_session)
+
+        missing_student = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": 999999, "course_id": course_id},
+            headers=headers
+        )
+
+        assert missing_student.status_code == 404
+
+        missing_course = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": 999999},
+            headers=headers
+        )
+
+        assert missing_course.status_code == 404
+
+
+# class TestEnrollment:
+    def _setup(self, client, db_session):
+        headers = _user_token(db_session, "enroll@college.edu", "staff")[1]
+
+        dept = client.post(
+            "/api/v1/departments",
+            json={"name": "Biology", "code": "BIO"},
+            headers=headers
+        ).json()
+
+        course = client.post(
+            "/api/v1/courses",
+            json={
+                "code": "BIO101",
+                "title": "Botany",
+                "duration": "3 years",
+                "department_id": dept["id"]
+            },
+            headers=headers
+        ).json()
+
+        student = client.post(
+            "/api/v1/students",
+            json={
+                "roll_number": "R-5001",
+                "name": "Frank",
+                "email": "frank@college.edu"
+            },
+            headers=headers
+        ).json()
+
+        return headers, student["id"], course["id"]
+
+    def test_enroll_and_status_transitions(self, client, db_session):
+        headers, student_id, course_id = self._setup(client, db_session)
+
+        created = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        )
+
+        assert created.status_code == 201
+        assert created.json()["status"] == "pending"
+
+        enrollment_id = created.json()["id"]
+
+        assert client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": course_id},
+            headers=headers
+        ).status_code == 409
+
+        promoted = client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        )
+
+        assert promoted.status_code == 200
+        assert promoted.json()["status"] == "active"
+
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "completed"},
+            headers=headers
+        ).status_code == 200
+
+        assert client.patch(
+            f"/api/v1/enrollments/{enrollment_id}",
+            json={"status": "active"},
+            headers=headers
+        ).status_code == 400
+
+        assert client.delete(
+            f"/api/v1/enrollments/{enrollment_id}",
+            headers=headers
+        ).status_code == 204
+
+    def test_enrollment_rejects_missing_student_or_course(self, client, db_session):
+        headers, student_id, course_id = self._setup(client, db_session)
+
+        missing_student = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": 999999, "course_id": course_id},
+            headers=headers
+        )
+
+        assert missing_student.status_code == 404
+
+        missing_course = client.post(
+            "/api/v1/enrollments",
+            json={"student_id": student_id, "course_id": 999999},
+            headers=headers
+        )
+
+        assert missing_course.status_code == 404
     def _register_student(self, client, email, roll):
         r = client.post("/api/v1/auth/register", json={"email": email, "full_name": "Stu", "password": "secret123", "roll_number": roll})
         token = client.post("/api/v1/auth/login", data={"username": email, "password": "secret123"}).json()["access_token"]
@@ -530,3 +787,4 @@ class TestRAG:
         assert result["answer"] == "grounded answer"
         assert remote["provider_called"] == [["Admission requires a valid document."]]
         assert result["sources"][0]["document_id"] == document.id
+
