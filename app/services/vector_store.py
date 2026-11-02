@@ -100,6 +100,19 @@ def _hybrid_score(query: str, text: str, vector_score: float) -> float:
     return min(1.0, (0.75 * vector_score) + (0.25 * overlap) + phrase_bonus)
 
 
+def _unique_results(results: list[tuple[KnowledgeChunk, KnowledgeDocument, float]]) -> list[tuple[KnowledgeChunk, KnowledgeDocument, float]]:
+    """Avoid spending retrieval slots on identical passages from duplicate uploads."""
+    unique = []
+    seen_text = set()
+    for result in results:
+        text = " ".join(result[0].text.split()).casefold()
+        if text in seen_text:
+            continue
+        seen_text.add(text)
+        unique.append(result)
+    return unique
+
+
 def similarity_search(db: Session, query: str, limit: int = 5) -> list[tuple[KnowledgeChunk, KnowledgeDocument, float]]:
     """Perform a hybrid similarity search over stored knowledge chunks.
 
@@ -122,7 +135,7 @@ def similarity_search(db: Session, query: str, limit: int = 5) -> list[tuple[Kno
         ).all()
         results = [(chunk, document, _hybrid_score(query, chunk.text, 1 - float(dist))) for chunk, document, dist in rows if dist is not None]
         results.sort(key=lambda item: item[2], reverse=True)
-        results = results[:limit]
+        results = _unique_results(results)[:limit]
         # logger.info removed
         return results
 
@@ -140,6 +153,6 @@ def similarity_search(db: Session, query: str, limit: int = 5) -> list[tuple[Kno
             continue
         results.append((chunk, document, _hybrid_score(query, chunk.text, score)))
     results.sort(key=lambda item: item[2], reverse=True)
-    top = results[:limit]
+    top = _unique_results(results)[:limit]
     # logger.info removed
     return top

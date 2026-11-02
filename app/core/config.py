@@ -44,7 +44,7 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     retrieval_top_k: int = Field(4, validation_alias=AliasChoices("RETRIEVAL_TOP_K"))
     retrieval_min_score: float = Field(
-        0.2, validation_alias=AliasChoices("RETRIEVAL_MIN_SCORE")
+        0.15, validation_alias=AliasChoices("RETRIEVAL_MIN_SCORE")
     )
     admin_email: str = Field(
         "admin@college.edu", validation_alias=AliasChoices("ADMIN_EMAIL")

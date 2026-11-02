@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import get_current_user
 from app.db.models import ChatMessage, ChatSession, User
+from app.llm.groq_provider import LLMProviderError
 from app.db.session import get_db
 from app.schemas import ChatMessageRead, ChatRequest, ChatResponse, ChatSessionCreate, ChatSessionRead
 from app.services.chat_service import answer_question
@@ -24,6 +25,8 @@ def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depen
 	except ValueError as exc:
 		status_code = 400 if "empty" in str(exc).lower() else 403
 		raise HTTPException(status_code=status_code, detail=str(exc)) from exc
+	except LLMProviderError as exc:
+		raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @router.post("/sessions", response_model=ChatSessionRead, status_code=status.HTTP_201_CREATED)

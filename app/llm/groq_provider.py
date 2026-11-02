@@ -9,6 +9,10 @@ from app.services.prompt_builder import build_grounded_prompt
 
 
 
+class LLMProviderError(RuntimeError):
+	"""Raised when the configured answer provider cannot generate a response."""
+
+
 class GroqProvider:
 	def answer(self, question: str, context: list[str]) -> str:
 		settings = get_settings()
@@ -29,12 +33,13 @@ class GroqProvider:
 			with urlopen(request, timeout=30) as response:
 				return json.loads(response.read())["choices"][0]["message"]["content"]
 		except HTTPError as exc:
-			body = exc.read().decode() if exc.fp else ""
-			if exc.code == 403:
-				return (
-					f"Sorry, the AI service returned a 403 error. "
-					f"Details: {body[:200]}"
-				)
-			return f"Sorry, an error occurred while contacting the AI service (HTTP {exc.code}). {body[:200]}"
+			if exc.fp:
+				exc.read()
+			raise LLMProviderError(
+				f"The AI answer service rejected the request (HTTP {exc.code}). "
+				"Check the configured Groq model and API key."
+			) from exc
 		except Exception as exc:
-			return "Sorry, the AI service is temporarily unavailable. Please try again later."
+			raise LLMProviderError(
+				"The AI answer service is temporarily unavailable. Please try again later."
+			) from exc
