@@ -1,6 +1,8 @@
 import json
+from datetime import datetime, timedelta
 
 import pytest
+from starlette.websockets import WebSocketDisconnect
 
 from app.core.security import create_access_token, hash_password
 from app.db.models import User
@@ -50,6 +52,13 @@ class TestAuth:
         payload = {"email": "bob@college.edu", "full_name": "Bob", "password": "secret123", "roll_number": "R-2002"}
         assert client.post("/api/v1/auth/register", json=payload).status_code == 201
         assert client.post("/api/v1/auth/register", json=payload).status_code == 409
+
+    def test_registration_rejects_duplicate_roll_number(self, client):
+        first = {"email": "roll1@college.edu", "full_name": "Roll One", "password": "secret123", "roll_number": "R-2004"}
+        second = {"email": "roll2@college.edu", "full_name": "Roll Two", "password": "secret123", "roll_number": "R-2004"}
+
+        assert client.post("/api/v1/auth/register", json=first).status_code == 201
+        assert client.post("/api/v1/auth/register", json=second).status_code == 409
 
     def test_login_wrong_password(self, client):
         client.post("/api/v1/auth/register", json={
@@ -204,6 +213,7 @@ class TestStudentCRUD:
         assert updated.json()["semester"] == 4
 
         assert client.delete(f"/api/v1/students/{student_id}", headers=headers).status_code == 204
+        assert client.get(f"/api/v1/students/{student_id}", headers=headers).status_code == 404
 
     def test_duplicate_roll_rejected(self, client, db_session):
         headers = _user_token(db_session, "studadmin2@college.edu", "admin")[1]
@@ -280,6 +290,7 @@ class TestServiceRequest:
         assert client.post("/api/v1/service-requests", headers=other_headers, json={
             "student_id": other_id, "request_type": "ID card", "details": "Other"})
 
+        assert client.get(f"/api/v1/service-requests/{request_id}", headers=other_headers).status_code == 403
         assert client.patch(f"/api/v1/service-requests/{request_id}", headers=other_headers, json={"status": "in_progress"}).status_code == 403
 
     def test_student_can_delete_own_pending_request(self, client, db_session):
@@ -326,6 +337,47 @@ class TestStudentPortal:
 # Chat history
 # ---------------------------------------------------------------------------
 class TestChat:
+    def test_websocket_rejects_missing_token(self, client, monkeypatch):
+        class FakeDB:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        fake_db = FakeDB()
+        monkeypatch.setattr("app.main.SessionLocal", lambda: fake_db)
+
+        with pytest.raises(WebSocketDisconnect) as exc_info:
+            with client.websocket_connect("/ws/chat"):
+                pass
+
+        assert exc_info.value.code == 1008
+        assert fake_db.closed
+
+    def test_websocket_accepts_authenticated_user_and_closes_database(self, client, monkeypatch):
+        class FakeDB:
+            closed = False
+
+            def close(self):
+                self.closed = True
+
+        fake_db = FakeDB()
+        monkeypatch.setattr("app.main.SessionLocal", lambda: fake_db)
+        monkeypatch.setattr(
+            "app.main.user_from_token",
+            lambda token, db: type("UserStub", (), {"id": 17})(),
+        )
+
+        async def fake_chat_handler(websocket, db, user_id):
+            await websocket.send_json({"event": "ready", "user_id": user_id})
+
+        monkeypatch.setattr("app.main.handle_chat", fake_chat_handler)
+
+        with client.websocket_connect("/ws/chat?token=valid-test-token") as websocket:
+            assert websocket.receive_json() == {"event": "ready", "user_id": 17}
+
+        assert fake_db.closed
+
     def test_chat_response_includes_saved_session_and_message_ids(self, client, db_session, monkeypatch):
         _, headers = _user_token(db_session, "chatids@college.edu", "staff")
 
@@ -349,13 +401,17 @@ class TestChat:
         session_id = session.json()["id"]
 
         from app.db.models import ChatMessage
-        db_session.add(ChatMessage(session_id=session_id, question="Hi", answer="Hello", source_references="[]"))
-        db_session.add(ChatMessage(session_id=session_id, question="Q2", answer="A2", source_references="[]"))
+        created_at = datetime.utcnow()
+        db_session.add(ChatMessage(session_id=session_id, question="Hi", answer="Hello",
+                                   source_references="[]", created_at=created_at))
+        db_session.add(ChatMessage(session_id=session_id, question="Q2", answer="A2",
+                                   source_references="[]", created_at=created_at + timedelta(seconds=1)))
         db_session.commit()
 
         msgs = client.get(f"/api/v1/chat/sessions/{session_id}", headers=headers)
         assert msgs.status_code == 200
         assert len(msgs.json()) == 2
+        assert [message["question"] for message in msgs.json()] == ["Hi", "Q2"]
 
     def test_delete_individual_message(self, client, db_session):
         _, headers = _user_token(db_session, "chatdel@college.edu", "staff")
