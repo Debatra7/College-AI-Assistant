@@ -1,177 +1,203 @@
-# Architecture Overview
+# Architecture and request flow
 
-The College AI Assistant is built using **FastAPI**, **SQLAlchemy 2.0**, and **PostgreSQL with PGVector**. The application is structured using a clean, layered architecture separating HTTP routing, validation, business services, and database persistence.
+This page explains how the current application is arranged and how a request moves through it. The main entry point is `app/main.py`; the REST route collection is assembled in `app/api/v1/router.py`.
 
----
-
-## 1. System Architecture Diagram
+## At a glance
 
 ```text
-               ┌────────────────────────────────────────────────────────┐
-               │                  Clients & Frontend                    │
-               │        (Browser Chat UI, REST Consumers, Mobile)        │
-               └───────────────────────┬────────────────────────────────┘
-                                       │ HTTP / WebSocket
-                                       ▼
-               ┌────────────────────────────────────────────────────────┐
-               │                     FastAPI App                        │
-               │                   (app/main.py)                        │
-               └───────────────────────┬────────────────────────────────┘
-                                       │
-         ┌─────────────────────────────┴─────────────────────────────┐
-         ▼                                                           ▼
-┌─────────────────────────────────┐                 ┌─────────────────────────────────┐
-│       API Layer (/api/v1)       │                 │         WebSocket Layer         │
-│   auth, courses, departments,   │                 │      app/websocket/chat.py      │
-│     documents, chat, portal     │                 │        Realtime streaming       │
-└────────────────┬────────────────┘                 └────────────────┬────────────────┘
-                 │                                                   │
-                 └─────────────────────────┬─────────────────────────┘
-                                           │
-                                           ▼
-                 ┌───────────────────────────────────────────────────┐
-                 │                  Services Layer                   │
-                 │   rag_service, vector_store, chunking, embedding, │
-                 │   document_loader, chat_service, prompt_builder   │
-                 └─────────────────────────┬─────────────────────────┘
-                                           │
-         ┌─────────────────────────────────┴─────────────────────────────────┐
-         ▼                                                                   ▼
-┌───────────────────────────────────┐                       ┌───────────────────────────────────┐
-│            LLM Layer              │                       │             DB Layer              │
-│       GroqProvider (API)          │                       │         SQLAlchemy Models         │
-│      RetrievalOnlyProvider        │                       │       PostgreSQL + PGVector       │
-└───────────────────────────────────┘                       └───────────────────────────────────┘
+Browser / API client
+       |
+       | HTTP REST, or WebSocket for chat
+       v
+FastAPI application (app/main.py)
+       |
+       +--> REST routes (/api/v1/...)
+       |       |
+       |       +--> Pydantic schemas validate input and shape output
+       |       +--> Endpoint functions enforce route-specific permissions
+       |       +--> Services perform chat, file parsing, and retrieval work
+       |       +--> SQLAlchemy models read and write PostgreSQL
+       |
+       +--> WebSocket chat (/ws/chat)
+               |
+               +--> shared chat service
+                       |
+                       +--> embedding model and vector/keyword search
+                       +--> retrieval-only provider or optional Groq provider
+                       +--> saved chat session and message records
 ```
 
----
+The browser interface is a single static HTML/CSS/JavaScript application under `app/static`. It calls the REST API and uses the WebSocket endpoint for realtime chat events. REST calls use JSON except for login form data and multipart document uploads.
 
-## 2. Directory Layout & Key Responsibilities
+## Main folders
+
+| Folder or file | Responsibility |
+|---|---|
+| `app/main.py` | Creates the FastAPI app, mounts static files, registers API routes, serves the HTML page, seeds the admin account at startup, and authenticates WebSocket connections. |
+| `app/api/v1/router.py` | Includes each versioned endpoint router and applies admin/staff protection to academic administration routes. |
+| `app/api/v1/endpoints/` | Implements HTTP behavior for authentication, records, documents, chat, the dashboard, and health checks. |
+| `app/schemas/` | Pydantic models for input validation and response serialization. These are separate from database models. |
+| `app/core/config.py` | Loads settings from environment variables and `.env`. Settings are cached. |
+| `app/core/security.py` | Password hashing, JWT creation and decoding, and reusable current-user/role dependencies. |
+| `app/db/` | SQLAlchemy base, engine/session setup, admin seeding, and database entities. |
+| `app/services/` | Document extraction, chunking, embedding, retrieval, prompt creation, and chat orchestration. |
+| `app/llm/` | Provider selection, retrieval-only responses, and the optional Groq HTTP client. |
+| `app/websocket/chat_handler.py` | Receives chat messages and sends ready, processing, answer, and error events. |
+| `app/static/` | Browser user interface, styles, icons, and client-side API code. |
+| `alembic/` | Database migration configuration and revision files. |
+| `tests/` | Unit tests and PostgreSQL integration tests. |
+
+## Application startup and pages
+
+When `app.main` is imported, it creates the FastAPI application and mounts the `/static` directory. On application startup, it calls `ensure_admin` to create the account for the configured `ADMIN_EMAIL` and `ADMIN_PASSWORD` if that email is not already present.
+
+The following paths return the same `app/static/index.html` page: `/`, `/chat`, `/admin.html`, `/staff.html`, and `/student.html`. They are not separate HTML applications. The JavaScript loads the current user from `/api/v1/auth/me` and selects the role-appropriate view.
+
+The app also has public health routes:
+
+- Versioned: `/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready`
+- Unversioned: `/health`, `/health/live`, `/health/ready`
+
+All of these currently return `{"status": "ok"}`. The live and ready handlers do not currently check the database or other dependencies.
+
+## REST request lifecycle
+
+For a typical protected REST request:
+
+1. FastAPI matches the URL and method to an endpoint in `app/api/v1/endpoints/`.
+2. Pydantic validates the JSON body or form fields against the endpoint's schema.
+3. Dependencies load the database session and, where required, read a bearer token and resolve the current user.
+4. Route dependencies check a role or the endpoint checks data ownership.
+5. The endpoint calls database operations or a service and returns a value.
+6. FastAPI serializes the result through its response schema.
+
+The database session dependency closes its SQLAlchemy session after each request. The engine is configured with `pool_pre_ping=True` so SQLAlchemy checks a pooled connection before using it.
+
+## Chat request lifecycle
+
+Both `POST /api/v1/chat` and `POST /api/v1/chat/ask` call the same `answer_question` service. The WebSocket handler also calls that service, so retrieval and answer behavior is shared:
+
+1. Strip whitespace from the question. An empty question is rejected.
+2. Convert the question to a normalized embedding.
+3. Retrieve candidate chunks from documents with status `indexed` or `processed`.
+4. Combine vector similarity with keyword overlap, then remove duplicate text passages.
+5. Keep up to the configured number of results that meet `RETRIEVAL_MIN_SCORE`.
+6. If no results remain, return the fixed no-answer message and an empty source list.
+7. Otherwise, send the matching text to the configured answer provider.
+8. For a database-backed user, create a chat session if needed, save the question, answer, and serialized source references, and return the session and message IDs.
+
+The default provider does not generate new prose: it returns the retrieved excerpts. The optional Groq provider sends the question and context to Groq with a prompt that asks it to stay within the supplied college text.
+
+## Document processing lifecycle
+
+When an admin or staff member uploads a file:
+
+1. The endpoint reads it in 64 KiB pieces and rejects it if it exceeds `MAX_UPLOAD_SIZE_MB`.
+2. It validates the extension and reported content type.
+3. It stores the file in `UPLOAD_DIR` with a generated name.
+4. It creates a `KnowledgeDocument` row with status `processing`.
+5. It extracts text, splits it into chunks, embeds each chunk, and stores chunks in PostgreSQL.
+6. If chunks were saved successfully, the status becomes `indexed`. A file with no extractable text fails.
+7. If processing fails, the document is marked `failed` with an error message. Staff can retry it with the reindex endpoints.
+
+There is no OCR step. PDF extraction uses text available in each PDF page; image-only pages can yield no text.
+
+## Database and external services
+
+PostgreSQL is the application's expected database. PGVector stores 384-number embeddings and performs cosine-distance candidate search. The integration tests also require PostgreSQL with the `vector` extension.
+
+The sentence-transformer model is loaded lazily and cached in the process. It may download model files the first time it is used. Groq is optional; when `LLM_PROVIDER=groq` and a key is configured, chat answers require an outbound HTTPS request to Groq.
+
+## Where to find more detail
+
+- [API endpoints and payload shapes](api_reference.md)
+- [Authentication and permission rules](authentication.md)
+- [Tables, relationships, and migrations](database.md)
+- [Upload, retrieval, and answer generation](rag_system.md)
+
+## Component responsibilities in more detail
+
+### API router and endpoint modules
+
+`app/api/v1/router.py` mounts the versioned route groups. It applies the `admin`/`staff` dependency at the router level for departments, courses, students, and enrollments. Other groups have their own rules: for example, `/users` requires `admin`, while chat requires a valid user and service requests combine authentication with per-operation role and ownership checks.
+
+The endpoint functions are intentionally thin in some areas: they validate referenced records, run SQLAlchemy queries, commit changes, and return model objects for Pydantic response serialization. The document and chat endpoints delegate longer workflows to service modules.
+
+### Schemas and database models are different layers
+
+An API schema can reject data before the endpoint reaches the database. For example, `CourseCreate` checks lengths and fee bounds, while the `Course` model describes the PostgreSQL columns and relationships. A response schema can also omit internal model fields. For example, `UserRead` returns account details but not `hashed_password`.
+
+Not every route uses a partial-update schema even when the HTTP method is `PATCH`. The course, student, and department update schemas require their editable fields again. API clients should check each request model rather than assume that `PATCH` means every field is optional.
+
+### Service layer
+
+| Module | What it does |
+|---|---|
+| `app/services/document_loader.py` | Checks the supplied file name, MIME type, and size; extracts PDF page text, DOCX paragraphs, or UTF-8 text. |
+| `app/services/chunking.py` | Splits each extracted text block into overlapping word windows while carrying page metadata forward. |
+| `app/services/embedding.py` | Loads the configured sentence-transformer model and converts text to normalized vectors. |
+| `app/services/vector_store.py` | Searches eligible chunks, combines vector and keyword evidence, removes duplicate passages, and limits results. |
+| `app/services/rag_service.py` | Coordinates document indexing and exposes retrieval to the chat service. |
+| `app/services/prompt_builder.py` | Builds the instruction and context sent to the Groq provider. |
+| `app/services/chat_service.py` | Coordinates retrieval, score filtering, provider selection, source construction, and optional persistence. |
+
+These are ordinary synchronous Python calls in the request workflow. Although the upload endpoint is declared `async`, it runs text extraction, embedding, and database indexing in that request path; it is not a background-job queue.
+
+## Two request traces
+
+### Upload and index a handbook
 
 ```text
-app/
-├── api/
-│   └── v1/
-│       ├── api.py                    # Aggregates API routers
-│       └── endpoints/
-│           ├── auth.py               # Authentication (register, login, me)
-│           ├── chat.py               # REST chat & session management
-│           ├── courses.py            # Course CRUD
-│           ├── departments.py        # Department CRUD
-│           ├── documents.py          # Document upload & vector indexing
-│           ├── enrollments.py        # Course enrollments
-│           ├── service_requests.py   # Student service requests
-│           ├── student_portal.py     # Student dashboard aggregator
-│           └── students.py           # Student profile administration
-├── core/
-│   ├── config.py                     # Pydantic BaseSettings (.env loading)
-│   ├── logging.py                    # Central logging formatters
-│   └── security.py                   # Password hashing, JWT, RBAC dependencies
-├── db/
-│   ├── base.py                       # Declarative Base
-│   ├── session.py                    # SessionLocal and get_db dependency
-│   └── models/                       # SQLAlchemy ORM entities
-├── llm/
-│   ├── factory.py                    # get_provider() factory selector
-│   ├── groq_provider.py              # Groq Cloud API implementation
-│   └── retrieval_only.py             # Default key-free extractive provider
-├── schemas/                          # Pydantic v2 schemas for request/response
-├── services/
-│   ├── chat_service.py               # High-level RAG orchestration
-│   ├── chunking.py                   # Sliding window text chunking
-│   ├── document_loader.py            # PDF, DOCX, TXT parsers & validation
-│   ├── embedding.py                  # SentenceTransformer vectorization
-│   ├── prompt_builder.py             # Grounded prompt engineering
-│   ├── rag_service.py                # Document indexing and retrieval façade
-│   └── vector_store.py               # PostgreSQL PGVector cosine search
-├── static/                           # Web client (HTML, CSS, JavaScript)
-└── websocket/
-    └── chat_handler.py               # WebSocket event loop handler
+POST /api/v1/documents
+  -> admin/staff dependency resolves current user
+  -> request body is read in 64 KiB pieces
+  -> extension, MIME type, and byte count are checked
+  -> UUID-named file is written below UPLOAD_DIR
+  -> KnowledgeDocument row is committed as processing
+  -> extract_text returns (page, text) pairs
+  -> chunk_pages returns (page, chunk text) pairs
+  -> embed creates one vector per non-empty chunk
+  -> KnowledgeChunk rows are committed
+  -> document status is set to indexed
+  -> DocumentRead is returned
 ```
 
----
+The database row is committed before the indexing work begins. If extraction or indexing fails, the endpoint marks the row `failed` and stores an error string. This makes the failure visible in document listings and permits retry. The upload is stored locally, so the file path must remain available to the process for reindexing.
 
-## 3. Detailed Request Lifecycle: RAG Chat Example
+### Ask a question and save its answer
 
-Here is how a message travels across each architectural boundary when a user asks a question:
+```text
+POST /api/v1/chat {"message": "...", "session_id": null}
+  -> get_current_user validates the bearer token
+  -> answer_question rejects a blank message
+  -> retrieve embeds the question and calls similarity_search
+  -> chat_service filters matches by RETRIEVAL_MIN_SCORE
+  -> provider answers from the remaining chunk text (or fixed no-answer)
+  -> service creates or validates the user's ChatSession
+  -> ChatMessage stores question, answer, and JSON source references
+  -> response returns answer, sources, session_id, and message_id
+```
 
-### 1. HTTP Ingestion (`app/api/v1/endpoints/chat.py`)
-- The client sends `POST /api/v1/chat` with `{"message": "What are the requirements for BCA?"}` and a `Bearer <token>`.
-- FastAPI validates the token via `get_current_user` ([security.py](file:///c:/Users/debat/Projects/college-ai-assistant/app/core/security.py)).
-- The endpoint calls `answer_question(db, payload.message, user_id, session_id)` in [chat_service.py](file:///c:/Users/debat/Projects/college-ai-assistant/app/services/chat_service.py).
+The WebSocket route uses the same service function but has a different transport envelope. It accepts a message with `content` rather than `message`, sends event objects, and does not send partial answer tokens.
 
-### 2. Retrieval & Semantic Search (`app/services/vector_store.py`)
-- The question is converted to an embedding: `query_vector = embed(query)` via [embedding.py](file:///c:/Users/debat/Projects/college-ai-assistant/app/services/embedding.py).
-- PGVector calculates cosine distance in PostgreSQL:
-  ```sql
-  SELECT knowledge_chunks.*, knowledge_documents.*,
-         knowledge_chunks.embedding <=> :query_vector AS distance
-  FROM knowledge_chunks
-  JOIN knowledge_documents ON knowledge_documents.id = knowledge_chunks.document_id
-  WHERE knowledge_documents.status IN ('indexed', 'processed')
-  ORDER BY distance ASC
-  LIMIT 5;
-  ```
-- Similarity score is computed as `1 - distance`. Chunks meeting `RETRIEVAL_MIN_SCORE` (e.g., 0.35) are retained.
+## Persistence, transactions, and side effects
 
-### 3. Prompt Grounding (`app/services/prompt_builder.py`)
-- If chunks exist, `build_grounded_prompt(question, contexts)` surrounds the question with extracted document excerpts.
-- Instructions explicitly instruct the model: *"Answer the question using the provided context from college documents. If the context does not contain enough information, say so."*
+SQLAlchemy sessions are opened through `get_db` for REST requests. Each endpoint/service decides when to commit. Indexing uses a transaction: it commits successful chunks and rolls the database transaction back if indexing raises an exception. The document endpoint then records the failure in a separate transaction.
 
-### 4. Generation (`app/llm/`)
-- `get_provider()` selects:
-  - `GroqProvider`: Sends context and prompt to Groq (`llama3-8b-8192`) via HTTP.
-  - `RetrievalOnlyProvider`: Returns approved excerpts without external API calls.
+File writes and database commits are separate systems; they cannot be rolled back together as one atomic transaction. A file can be left on disk if a failure occurs between writing it and completing the rest of the workflow. Likewise, document deletion commits the database deletion before unlinking the file. This is a practical local-storage implementation, not a fully managed object-storage workflow.
 
-### 5. Persistence & Response
-- If authenticated, the session and message (with JSON-serialized source references) are saved in `chat_messages`.
-- `ChatResponse` is serialized to JSON and returned to the client:
-  ```json
-  {
-    "answer": "...",
-    "sources": [{"document_id": 1, "filename": "handbook.pdf", "page_number": 3, "chunk_id": 12}]
-  }
-  ```
+The `pool_pre_ping=True` engine option checks a pooled connection before SQLAlchemy reuses it. It does not make the database highly available or retry every failed query.
 
----
+## Runtime configuration and external calls
 
-## 4. Database Schema Overview
+`get_settings()` is cached with an LRU cache. Configuration changes require a process restart (or an explicit cache clear in code/tests). `get_embedding_model()` is also cached, so a process reuses the loaded model instead of loading a copy for each question or chunk.
 
-The system uses PostgreSQL with the following core entities:
+The retrieval-only provider is local after the embedding model is available. Groq is a separate outbound network dependency. It receives the question and retrieved text, but not the full original file or unrelated database records through the code shown here.
 
-- **Users & Identity**: Manages authentication (`User` model) and role-based access control (Admin, Student, Staff).
-- **Academic Core**: 
-  - `Department`: Groups related academic courses and staff.
-  - `Course`: Specific class offerings.
-  - `Enrollment`: Many-to-many mapping between `User` (Student) and `Course`.
-- **RAG Knowledge Base**:
-  - `KnowledgeDocument`: Tracks uploaded files (PDF, DOCX, TXT) and processing status.
-  - `KnowledgeChunk`: Sliced segments of document text. Contains the `pgvector` embedding field for semantic search.
-- **Chat Context**:
-  - `ChatSession`: Tracks an individual conversation thread.
-  - `ChatMessage`: Individual prompts and AI responses, storing referenced source chunks for transparency.
+## Static client behavior
 
----
+The static client in `app/static/index.html` and `app/static/app.js` handles login/registration, stores the token, calls REST endpoints, and opens a WebSocket for assistant chat. It loads current user details to choose the management or student view. The `/admin.html`, `/staff.html`, and `/student.html` URL paths do not independently enforce or serve different page bundles; API authorization remains the actual security boundary.
 
-## 5. Security & Authentication Flow
+## Operational meaning of health routes
 
-1. **Authentication**: Uses OAuth2 with Password Flow (Bearer JWT).
-   - The `/api/v1/auth/login` endpoint verifies credentials and issues a short-lived access token.
-2. **Authorization**:
-   - Endpoints are protected by the `get_current_user` FastAPI dependency.
-   - Role-based access control is enforced via route dependencies (e.g., restricting department creation to admins).
-3. **Data Security**:
-   - Passwords are salted and hashed using `bcrypt` (via `passlib`).
-   - CORS is strictly configured to only allow the verified frontend domains.
-
----
-
-## 6. Testing & Deployment Strategy
-
-- **Automated Testing**: 
-  - Uses `pytest` with FastAPI's `TestClient`.
-  - External LLM API calls are mocked during tests to ensure fast, deterministic execution without network overhead.
-- **Deployment**:
-  - The application runs directly with Uvicorn alongside a PostgreSQL database with the PGVector extension.
-- **CI/CD**:
-  - Basic workflows are defined to run linting (`flake8`, `black`) and the test suite on each pull request.
+The versioned health router and the root-level health handlers return `{"status": "ok"}`. At present, `/health/ready` does not open a database connection, check the vector extension, check model availability, or contact Groq. A successful response therefore means only that the handler ran, not that every feature dependency is ready.

@@ -1,154 +1,180 @@
-# Authentication & Authorization
+# Authentication and authorization
 
-The system implements stateless authentication using JSON Web Tokens (JWT) and Role-Based Access Control (RBAC) powered by FastAPI dependencies.
+The API uses bearer JWTs for login sessions and role checks. Most protected requests send the token in the HTTP `Authorization` header:
 
----
-
-## 1. Password Security & Hashing
-
-Passwords are never stored in plain text. They are hashed using **bcrypt** in [app/core/security.py](file:///c:/Users/debat/Projects/college-ai-assistant/app/core/security.py). The app truncates password bytes at bcrypt's 72-byte limit before hashing or verification, matching bcrypt behavior explicitly and avoiding backend compatibility failures.
-
-```python
-# app/core/security.py
-import bcrypt
-
-def hash_password(password: str) -> str:
-    return bcrypt.hashpw(_bcrypt_secret(password), bcrypt.gensalt()).decode("utf-8")
-
-def verify_password(password: str, hashed_password: str) -> bool:
-    return bcrypt.checkpw(_bcrypt_secret(password), hashed_password.encode("utf-8"))
-```
-
----
-
-## 2. JWT Generation & Handling
-
-When a user logs in via `POST /api/v1/auth/login`, an access token is issued using Python-jose (`HS256`):
-
-```python
-# app/core/security.py
-from datetime import datetime, timedelta, timezone
-from jose import jwt
-from app.core.config import get_settings
-
-def create_access_token(subject: str) -> str:
-    settings = get_settings()
-    expires = datetime.now(timezone.utc) + timedelta(minutes=settings.access_token_expire_minutes)
-    return jwt.encode({"sub": subject, "exp": expires}, settings.secret_key, algorithm="HS256")
-```
-
-The client includes this token in the HTTP `Authorization` header:
 ```http
-Authorization: Bearer <access_token>
+Authorization: Bearer <access-token>
 ```
 
----
+The main implementation is in `app/core/security.py`; the login and registration routes are in `app/api/v1/endpoints/auth.py`.
 
-## 3. Login Endpoint & Bootstrap Admin
+## Registering a student
 
-The login endpoint supports both database-backed users and a bootstrapped administrative user defined in `.env`:
+`POST /api/v1/auth/register` is public. It accepts:
 
-```python
-# app/api/v1/endpoints/auth.py
-@router.post("/login", response_model=TokenResponse)
-def login(form: Annotated[OAuth2PasswordRequestForm, Depends()], db: Session = Depends(get_db)):
-    settings = get_settings()
-    
-    # 1. Check if credentials match admin credentials from .env
-    if form.username == settings.admin_email and form.password == settings.admin_password:
-        return TokenResponse(access_token=create_access_token(ADMIN_USER_ID))
-    
-    # 2. Normal user authentication from database
-    user = db.scalar(select(User).where(User.email == form.username))
-    if not user or not verify_password(form.password, user.hashed_password):
-        raise HTTPException(status_code=401, detail="Incorrect email or password")
-    return TokenResponse(access_token=create_access_token(str(user.id)))
+```json
+{
+  "email": "student@example.edu",
+  "full_name": "A Student",
+  "password": "a-longer-password",
+  "roll_number": "CS-2026-001"
+}
 ```
 
----
+The API creates a `User` with role `student` and a linked `Student` profile. The email and roll number must not already belong to a user or student profile. Duplicate values return `409 Conflict`.
 
-## 4. Current User Dependency Injection
+The schema requires a valid email, a full name of 2-160 characters, a password of 8-128 characters, and a roll number of 1-40 characters. Registration does not allow a caller to choose a different role.
 
-FastAPI extracts and verifies JWTs using `OAuth2PasswordBearer`:
+## Logging in
 
-```python
-# app/core/security.py
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+`POST /api/v1/auth/login` uses OAuth2 password-form fields, not JSON. `username` is the account email:
 
-def user_from_token(token: str, db: Session) -> User:
-    credentials_error = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Invalid authentication credentials"
-    )
-    try:
-        subject = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"]).get("sub")
-    except (JWTError, TypeError, ValueError) as exc:
-        raise credentials_error from exc
-    
-    # Handle admin user from .env credentials
-    if subject == ADMIN_USER_ID:
-        from app.db.admin import ensure_admin
-        return ensure_admin(db)
-
-    user = db.get(User, int(subject)) if subject else None
-    if not user or not user.is_active:
-        raise credentials_error
-    return user
-
-def get_current_user(token: Annotated[str, Depends(oauth2_scheme)], db: Annotated[Session, Depends(get_db)]) -> User:
-    return user_from_token(token, db)
+```powershell
+curl.exe -X POST "http://127.0.0.1:8000/api/v1/auth/login" `
+  -H "Content-Type: application/x-www-form-urlencoded" `
+  --data-urlencode "username=student@example.edu" `
+  --data-urlencode "password=a-longer-password"
 ```
 
----
+The response contains `access_token` and `token_type` (`bearer`). For normal accounts, the login route finds the user by email and checks the submitted password against its saved hash. Incorrect credentials return `401`.
 
-## 5. Role-Based Access Control (RBAC)
+## Password storage
 
-The system defines 3 roles:
-- **`admin`**: Full administrative access across departments, courses, documents, and users.
-- **`staff`**: Can manage student records, enrollments, documents, and process service requests.
-- **`student`**: Self-service portal access (view enrolled courses, create service requests, query AI assistant).
+Passwords are hashed with the Python `bcrypt` library and a randomly generated salt. The original password is not saved. When hashing or verifying, the current helper first encodes the password as UTF-8 and keeps only the first 72 bytes, matching bcrypt's input limit. This limit is in bytes, not necessarily 72 visible characters when a password contains non-ASCII characters.
 
-Enforcement is declarative using `require_roles`:
+The request schema accepts up to 128 characters, but the bcrypt byte limit still applies. Applications integrating with this API should not assume that bytes after the first 72 affect password verification.
 
-```python
-# app/core/security.py
-def require_roles(*roles: str):
-    def dependency(user: Annotated[User, Depends(get_current_user)]) -> User:
-        if user.role not in roles:
-            raise HTTPException(status_code=403, detail="Insufficient permissions")
-        return user
-    return dependency
+## JWT contents and validation
+
+Tokens are signed with `HS256` using the configured secret. They contain:
+
+- `sub`: the user's database ID as text for normal users. The environment-configured bootstrap admin uses the subject `admin`.
+- `exp`: an expiration timestamp based on `ACCESS_TOKEN_EXPIRE_MINUTES`.
+
+The token is a signed bearer credential, not an encrypted container. Do not put private information in its claims. `get_current_user` decodes the token, loads the corresponding user, and rejects invalid credentials. Normal database users must still be active. A valid but expired JWT returns `401`.
+
+Tokens are stateless: there is no server-side logout or token revocation list. The browser's logout action removes its locally stored token; it does not invalidate a previously copied token.
+
+## Environment-configured admin
+
+The application settings include `ADMIN_EMAIL` and `ADMIN_PASSWORD`. At startup, `app/main.py` calls `ensure_admin`, which creates an active `admin` database user if the configured email is not already present. The login route also compares a submitted username and password with the configured values; on a match it creates a token with subject `admin`. Token resolution calls `ensure_admin` and returns that database user.
+
+Important operational notes:
+
+- Set both values explicitly in a private `.env` file. Do not use example or code defaults on an exposed server.
+- The account is created only if that email does not already exist. Changing `.env` does not update the existing database user's stored password.
+- The bootstrap admin is an ordinary database user for route authorization and may use the regular database-backed application features.
+- Keep the JWT signing secret private and rotate it deliberately; changing it invalidates existing tokens.
+
+## Roles and permissions
+
+The code uses three role strings: `admin`, `staff`, and `student`.
+
+| Role | Current permissions |
+|---|---|
+| `admin` | Can use admin/staff academic, document, and service-request functions; can also manage users through `/api/v1/users`. |
+| `staff` | Can manage departments, courses, student records, enrollments, documents, and service requests. Cannot use `/api/v1/users`. |
+| `student` | Can use chat, access the dashboard if a student profile is linked, and work with their own service requests. Cannot access the academic administration or document routes. |
+
+The router applies `require_roles("admin", "staff")` to departments, courses, students, and enrollments. The document router requires the same roles. The users router requires `admin`. Service-request and chat endpoints use more specific ownership checks.
+
+`require_roles` returns `403 Forbidden` when the user's role is not allowed. Missing or invalid authentication is rejected with `401 Unauthorized`.
+
+### Student ownership checks
+
+- Listing service requests filters student results to the student profile linked to the signed-in user.
+- Students can create requests only for their own student ID.
+- Students cannot view another student's request.
+- Only staff/admin can update request statuses.
+- Only `pending` or `rejected` requests can be deleted; students may delete only their own.
+- Chat sessions belong to their `user_id`. Reading, deleting, or appending to another user's session is rejected.
+
+The dashboard route requires authentication and looks up the current user's linked `Student` profile. If there is no profile, it returns `404`. The route does not separately check that the account's role string is `student`.
+
+## WebSocket authentication
+
+The `/ws/chat` endpoint accepts the JWT in a query parameter:
+
+```text
+ws://127.0.0.1:8000/ws/chat?token=<access-token>
 ```
 
-### Real Codebase Usage Examples
+The server validates the token before accepting the socket. Missing and invalid tokens close the connection with code `1008`. Since URLs can be recorded by proxies and logs, use `wss://` for deployed applications and avoid logging token-bearing URLs.
 
-1. **Protecting an Entire Router** (e.g. Document Uploads & Indexing in [app/api/v1/endpoints/documents.py](file:///c:/Users/debat/Projects/college-ai-assistant/app/api/v1/endpoints/documents.py)):
-```python
-# app/api/v1/endpoints/documents.py
-router = APIRouter(dependencies=[Depends(require_roles("admin", "staff"))])
+## Browser token storage
 
-@router.post("", response_model=DocumentRead, status_code=status.HTTP_201_CREATED)
-async def upload_document(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db),
-    user: User = Depends(require_roles("admin", "staff"))
-):
-    ...
-```
+The browser interface stores the access token in `localStorage` under the key `access_token`. It attaches that token to REST calls and includes it in the WebSocket URL. A script running in the page can read local storage, so production deployments should use HTTPS, carefully control third-party scripts, and evaluate whether this storage design meets their security requirements.
 
-2. **Protecting Specific Operations** (e.g. Course Creation):
-```python
-# app/api/v1/endpoints/courses.py
-@router.post("", response_model=CourseRead, dependencies=[Depends(require_roles("admin", "staff"))])
-def create_course(payload: CourseCreate, db: Session = Depends(get_db)):
-    ...
-```
+## Configuration
 
-3. **Restricting to Authenticated Current User** (e.g. Chat):
-```python
-# app/api/v1/endpoints/chat.py
-@router.post("", response_model=ChatResponse)
-def chat(payload: ChatRequest, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    user_id = None if user.id == 0 else user.id
-    return answer_question(db, payload.message, user_id, payload.session_id)
-```
+Settings are loaded by `app/core/config.py` from environment variables and `.env`. The settings object is cached until the process restarts.
+
+| Setting | Meaning |
+|---|---|
+| `JWT_SECRET_KEY` (also accepted as `SECRET_KEY`) | JWT signing secret. Replace the development placeholder with a high-entropy secret. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Lifetime of a newly created token; default is 60 minutes. |
+| `ADMIN_EMAIL` | Email used for the bootstrap admin; code default is `admin@college.edu`. |
+| `ADMIN_PASSWORD` | Password checked for bootstrap admin login; code default is `admin123`. Replace it. |
+| `DATABASE_URL` | Database URL used to load users and create the bootstrap account. |
+
+The `.env.example` file provides local values, including a different placeholder admin password. These example values are not production credentials.
+
+## What happens to a protected request
+
+For a normal protected HTTP request, FastAPI follows this sequence:
+
+1. `OAuth2PasswordBearer` reads the `Authorization: Bearer ...` header.
+2. `user_from_token` decodes the token with the configured secret and only allows the `HS256` algorithm.
+3. It reads the token's `sub` claim. The special subject `admin` resolves through `ensure_admin`; other subjects are converted to a database user ID.
+4. The user must exist and, for normal database subjects, must be active.
+5. If the route uses `require_roles`, the dependency compares `user.role` to the allowed role list.
+6. The endpoint may perform an additional ownership check—for example, whether the current student owns a service request or whether a chat session belongs to the current user.
+
+The user identity in the token is not accepted as a substitute for checking ownership in the database. The chat and service-request endpoints use the resolved database user's ID to scope records.
+
+## Role-by-route summary
+
+| Route group | Admin | Staff | Student | Ownership detail |
+|---|---:|---:|---:|---|
+| `/api/v1/auth/register`, `/login` | Public | Public | Public | Registration always creates a student account. |
+| `/api/v1/auth/me` | Yes | Yes | Yes | Returns the resolved account. |
+| `/api/v1/departments`, `/courses`, `/students`, `/enrollments` | Yes | Yes | No | The router protects each group with `require_roles("admin", "staff")`. |
+| `/api/v1/documents` | Yes | Yes | No | Document router requires admin or staff. |
+| `/api/v1/users` | Yes | No | No | Users router requires admin. |
+| `/api/v1/service-requests` | Yes | Yes | Yes | Students are filtered to their own linked profile; only staff/admin can update. |
+| `/api/v1/student/dashboard` | Yes, if linked profile | Yes, if linked profile | Yes, if linked profile | Requires a linked student profile, but does not check the role name. |
+| `/api/v1/chat` and `/api/v1/chat/sessions` | Yes | Yes | Yes | Sessions and messages are limited to the token owner's user ID. |
+| `/ws/chat` | Yes | Yes | Yes | Token is passed in the WebSocket query string. |
+
+This table describes the current server routes, not necessarily every button visible in the browser. The browser may hide UI elements based on role, but the server is responsible for allowing or rejecting each operation.
+
+## Status-code guide
+
+- **401 Unauthorized:** token is missing, malformed, expired, or cannot resolve a valid user. Incorrect login credentials also return 401.
+- **403 Forbidden:** the user is authenticated but lacks a required role, attempts an ownership-restricted action, or attempts an unsupported operation.
+- **404 Not Found:** an endpoint cannot find the requested record. Chat session access by a different user is also deliberately reported as 404.
+
+The authentication layer itself does not refresh tokens. Clients must log in again after expiry. There is also no server-side token revocation: deleting a user or changing the signing secret can affect future token validation, but there is no dedicated logout API that invalidates a single issued token.
+
+## Account and profile lifecycle
+
+There are two related but distinct records:
+
+- `User` represents credentials, role, and active state.
+- `Student` represents a roll number and student-facing information.
+
+Self-registration creates both records and links them. The staff student-management routes can also create a `Student` with no `user_id`, so that record does not automatically have login credentials. The dashboard and student ownership checks find the student row by `Student.user_id`; they do not match by email or roll number.
+
+An admin can create users through `/api/v1/users`, including a user with role `student`, but that endpoint only creates a `User`; it does not create or link a student profile. To use the student dashboard or student-owned service-request features, an account needs a linked `Student` row.
+
+## Practical token handling
+
+For local manual requests, keep the access token in a temporary shell variable or a password manager rather than copying it into committed scripts. Never put it in screenshots, issue reports, or logs. When using a browser, the current client stores it in local storage; clearing browser storage removes it from that browser but does not revoke a copied token.
+
+The WebSocket token-in-query design is convenient for the built-in browser client, but URLs are commonly captured in reverse-proxy access logs and telemetry. A production deployment should ensure TLS is enabled end-to-end and should redact query parameters from logs. A future alternative could authenticate the WebSocket with a first message or a short-lived one-use ticket.
+
+## Configuration aliases and defaults
+
+`Settings` supports both uppercase environment names and selected aliases. In particular, `APP_ENV` and `ENVIRONMENT` map to the environment label, and `JWT_SECRET_KEY` and `SECRET_KEY` map to the signing secret. Settings unknown to the model are ignored. The value in the process environment takes precedence over a same-named value in `.env`.
+
+The development code defaults include `change-this-secret-key`, `admin@college.edu`, and `admin123`. These are unsafe fallback values. A deployment should fail closed through its own startup/configuration checks rather than rely on these defaults; this repository does not currently enforce that check itself.
